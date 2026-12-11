@@ -8,6 +8,7 @@ export async function generateMetadata (): Promise<Metadata> {
   const legal = await getCurrentDealerLegal()
   return {
     title: legal ? `Aviso de privacidad — ${legal.commercialName}` : 'Aviso de privacidad',
+    ...(legal ? { description: `Cómo ${legal.commercialName} usa y protege los datos personales que le compartes.` } : {}),
     alternates: { canonical: '/aviso-de-privacidad' }
   }
 }

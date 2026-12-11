@@ -41,7 +41,17 @@ indexa con el suyo y el general encendidos; `*.vercel.app` nunca:
 - [ ] Antes de `ALLOW_PLATFORM_INDEXING`: quitar de la página de Vendra los precios de
       ejemplo, las funciones que no existen y el botón a `hola@vendra.com.mx`.
 - [ ] Dar de alta cada dominio en Google Search Console y mandar su sitemap.
-- [ ] Revisar títulos y descripciones de inicio, catálogo y fichas.
+- [x] Revisar títulos y descripciones de inicio, catálogo y fichas: la ficha dice
+      "en venta" y resume precio, km, transmisión y ubicación en 160 caracteres;
+      la descripción de respaldo ya es la del dealer, no la interna de Vendra.
+- [x] Datos estructurados schema.org (`lib/structuredData.ts`): concesionario
+      (`AutoDealer`) en la portada, auto con su oferta (`Car` + `Offer`) y ruta
+      (`BreadcrumbList`) en cada ficha, y `Organization` en la página de Vendra.
+- [x] Un auto que ya no está (vendido, borrado) responde `404`, no `200`.
+- [ ] Al abrir a Pablo: pasar una ficha por la [prueba de resultados enriquecidos](https://search.google.com/test/rich-results)
+      y revisar el informe "Mejoras" de Search Console.
+- [ ] Horario en schema.org: hoy es texto libre ("Lun a Vie 9 a 7") y no se publica.
+      Para publicarlo hace falta capturarlo con días y horas fijos.
 - [x] El storefront suspendido responde `503` y el dominio sin dealer `404` (§ 4, 0022).
 
 ### Antes de liberar al segundo dealer: aceptación e historial de datos legales

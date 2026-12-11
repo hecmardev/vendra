@@ -1,51 +1,20 @@
-import Link from 'next/link'
+import { notFound } from 'next/navigation'
 import { Navbar, Footer, CarCard, FinancingCalc } from '@/components/common'
-import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { formatPrice, estimateMonthly } from '@/helpers/format'
 import { getTenant } from '@/lib/tenant'
 import { getCarBySlug, listPublicCars } from '@/services/cars'
 import { getDealerFeatures } from '@/services/dealers'
 import { getBusiness } from '@/lib/business'
-import type { Car } from '@/interfaces/car'
+import { JsonLd } from '@/components/common/json-ld'
+import { carSchema } from '@/lib/structuredData'
+import { requestOrigin } from '@/lib/requestOrigin'
 import { Breadcrumb } from './components/Breadcrumb'
 import { ReserveDialog } from './components/ReserveDialog'
 import { WhatsAppDialog } from './components/WhatsAppDialog'
 import { Gallery } from './components/Gallery'
 import { Specs } from './components/Specs'
 import { CarViewBeacon } from './components/CarViewBeacon'
-
-/** Origen público del dealer (para URLs absolutas del JSON-LD). */
-function dealerOrigin (domain: string): string {
-  return process.env.NODE_ENV === 'production' ? `https://${domain}` : `http://${domain}:3000`
-}
-
-/** Datos estructurados schema.org/Car para rich results de producto. */
-function vehicleJsonLd (car: Car, baseUrl: string) {
-  return {
-    '@context': 'https://schema.org',
-    '@type': 'Car',
-    name: `${car.brand} ${car.model} ${car.year}`,
-    brand: { '@type': 'Brand', name: car.brand },
-    model: car.model,
-    vehicleModelDate: String(car.year),
-    // schema.org no tiene "demo": un demo ya rodó, así que para Google es usado.
-    itemCondition: car.condition === 'nuevo' ? 'https://schema.org/NewCondition' : 'https://schema.org/UsedCondition',
-    ...(car.mileage ? { mileageFromOdometer: { '@type': 'QuantitativeValue', value: car.mileage, unitCode: 'KMT' } } : {}),
-    ...(car.color ? { color: car.color } : {}),
-    ...(car.fuel ? { fuelType: car.fuel } : {}),
-    ...(car.transmission ? { vehicleTransmission: car.transmission } : {}),
-    ...(car.images.length ? { image: car.images } : {}),
-    ...(car.description ? { description: car.description } : {}),
-    offers: {
-      '@type': 'Offer',
-      price: car.price,
-      priceCurrency: 'MXN',
-      availability: car.status === 'disponible' ? 'https://schema.org/InStock' : 'https://schema.org/SoldOut',
-      url: `${baseUrl}/autos/${car.slug}`
-    }
-  }
-}
 
 /** Ficha de auto (datos reales de Supabase). SSR para SEO. */
 export async function CarDetail ({ slug }: { slug: string }) {
@@ -59,18 +28,10 @@ export async function CarDetail ({ slug }: { slug: string }) {
   // mandaba a todos los clientes a un número inventado.
   const { name: businessName, whatsapp } = await getBusiness()
 
-  if (!car) {
-    return (
-      <div className="flex min-h-dvh flex-col">
-        <Navbar dealerName={businessName} />
-        <main className="container flex flex-1 flex-col items-center justify-center gap-4 py-20 text-center">
-          <h1 className="text-2xl font-bold">Auto no encontrado</h1>
-          <Button asChild variant="cta"><Link href="/autos">Ver autos</Link></Button>
-        </main>
-        <Footer />
-      </div>
-    )
-  }
+  // Un auto que ya no está (vendido, borrado, slug mal escrito) responde 404.
+  // Antes respondía 200 con "Auto no encontrado", y Google lo guardaba como una
+  // ficha válida en vez de retirarla.
+  if (!car) notFound()
 
   const monthly = estimateMonthly(car.price)
   const gallery = car.images.length ? car.images : []
@@ -80,7 +41,8 @@ export async function CarDetail ({ slug }: { slug: string }) {
     .concat(others.filter((c) => c.id !== car.id && c.bodyType !== car.bodyType))
     .slice(0, 3)
   const waMessage = `Hola, me interesa el ${car.brand} ${car.model} ${car.year}`
-  const baseUrl = tenant ? dealerOrigin(tenant.domain) : ''
+  // El dominio que se está viendo, igual que el canonical (app/layout.tsx).
+  const { origin } = await requestOrigin()
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -88,11 +50,8 @@ export async function CarDetail ({ slug }: { slug: string }) {
       <main className="flex-1">
         <div className="container py-6">
           <CarViewBeacon car={{ id: car.id, brand: car.brand, model: car.model, year: car.year, condition: car.condition, price: car.price }} />
-          <Breadcrumb car={car} baseUrl={baseUrl} />
-          <script
-            type="application/ld+json"
-            dangerouslySetInnerHTML={{ __html: JSON.stringify(vehicleJsonLd(car, baseUrl)) }}
-          />
+          <Breadcrumb car={car} origin={origin} />
+          <JsonLd data={carSchema(car, origin, businessName)} />
 
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_360px]">
             {/* Columna principal */}

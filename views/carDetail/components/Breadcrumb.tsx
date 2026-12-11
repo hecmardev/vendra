@@ -1,17 +1,17 @@
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import type { Car } from '@/interfaces/car'
-
-interface Crumb { name: string; href: string | null }
+import { JsonLd } from '@/components/common/json-ld'
+import { breadcrumbSchema, type Crumb } from '@/lib/structuredData'
 
 /**
  * Breadcrumb SEO de la ficha: Autos › Marca › Modelo › Año › [auto].
  * Cada nivel enlaza al catálogo pre-filtrado (?marca/?modelo/?anio) y emite
  * datos estructurados `BreadcrumbList` (JSON-LD) para que Google muestre el
- * rastro en los resultados. `baseUrl` es el origen del dealer (para URLs
- * absolutas del JSON-LD).
+ * rastro en los resultados. `origin` es el dominio que se está viendo (para
+ * URLs absolutas del JSON-LD). En el JSON-LD el rastro empieza en Inicio.
  */
-export function Breadcrumb ({ car, baseUrl }: { car: Car; baseUrl: string }) {
+export function Breadcrumb ({ car, origin }: { car: Car; origin: string }) {
   const marca = encodeURIComponent(car.brand)
   const modelo = encodeURIComponent(car.model)
 
@@ -22,17 +22,6 @@ export function Breadcrumb ({ car, baseUrl }: { car: Car; baseUrl: string }) {
     { name: String(car.year), href: `/autos?marca=${marca}&modelo=${modelo}&anio=${car.year}` },
     { name: `${car.brand} ${car.model}`, href: null } // página actual
   ]
-
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: crumbs.map((c, i) => ({
-      '@type': 'ListItem',
-      position: i + 1,
-      name: c.name,
-      ...(c.href ? { item: `${baseUrl}${c.href}` } : {})
-    }))
-  }
 
   return (
     <>
@@ -49,7 +38,7 @@ export function Breadcrumb ({ car, baseUrl }: { car: Car; baseUrl: string }) {
         </ol>
       </nav>
 
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <JsonLd data={breadcrumbSchema([{ name: 'Inicio', href: '/' }, ...crumbs], origin)} />
     </>
   )
 }
