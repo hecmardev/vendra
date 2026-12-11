@@ -1,10 +1,10 @@
 # Pendientes abiertos
 
-Lo que salió de la validación de QA (septiembre 2026) y de preparar la propuesta
-para dealers. Nada de esto bloquea el ambiente de pruebas; casi todo sí importa
-antes de tener un dealer real pagando.
+Lo que queda por resolver, ordenado por lo que costaría dejarlo pasar — no por
+esfuerzo.
 
-Ordenado por lo que costaría dejarlo pasar, no por esfuerzo.
+Revisado el 29 de septiembre de 2026 contra el código. Si algo de aquí ya está
+hecho, bórralo: un mapa que manda a arreglar cosas resueltas deja de servir.
 
 ---
 
@@ -52,7 +52,7 @@ indexa con el suyo y el general encendidos; `*.vercel.app` nunca:
       y revisar el informe "Mejoras" de Search Console.
 - [ ] Horario en schema.org: hoy es texto libre ("Lun a Vie 9 a 7") y no se publica.
       Para publicarlo hace falta capturarlo con días y horas fijos.
-- [x] El storefront suspendido responde `503` y el dominio sin dealer `404` (§ 1, 0022).
+- [x] El storefront suspendido responde `503` y el dominio sin dealer `404` (§ 4, 0022).
 
 ### Antes de liberar al segundo dealer: aceptación e historial de datos legales
 
@@ -80,7 +80,109 @@ registrado y Vendra se entera.
 
 ---
 
-## 1. Le afectan al dealer o a su cliente
+## 1. Bloquea el negocio hoy
+
+### ~~Los correos de leads no se envían~~ (resuelto el 24/nov/2026)
+
+`vendra.com.mx` está verificado en Resend (registros en Cloudflare, sin recepción) y
+`vendra-prod` tiene `RESEND_API_KEY` y `RESEND_FROM = Vendra <leads@vendra.com.mx>`.
+Probado con un lead real en el sitio de Pablo: entregado.
+
+**Sigue vigente:** el correo se manda a `content.business.email`, el que el dealer pone
+en Ajustes → Negocio. Si ese buzón no existe o nadie lo revisa, el aviso se pierde.
+
+### `ALLOW_INDEXING` sigue apagado en producción
+
+Sin esa variable el sitio sirve `robots.txt` con `Disallow: /` y cabecera
+`noindex`. **El sitio del dealer no existe para Google.**
+
+Se dejó así a propósito mientras el contenido era de relleno. El posicionamiento
+es parte de lo que se le vendió, así que cada semana apagado es costo.
+
+Ya no basta con la variable: además se marca cada dealer en el admin (0021), y
+`vendra.com.mx` tiene su propia variable. Pasos en § 0, "Indexación en Google".
+
+### Supabase y Vercel siguen en plan gratuito
+
+Dos problemas distintos:
+
+- El plan gratuito de Supabase **pausa el proyecto tras una semana sin
+  actividad**, y cuando eso pasa todos los storefronts caen a `/not-available`.
+- El plan Hobby de Vercel es para proyectos personales, **no comerciales**. Con
+  un dealer pagando, eso ya no aplica. La consecuencia no es lentitud: es la
+  cuenta pausada y el sitio del cliente caído. También limita los deploys: el
+  24/nov/2026 frenó uno por crear funciones demasiado seguido.
+- El plan gratuito de Supabase **no tiene respaldos** que se puedan restaurar
+  ("Last backup: No backups" en el proyecto de producción). Si algo se borra por
+  error, no hay cómo recuperarlo. Pro incluye respaldos diarios.
+
+---
+
+## 2. Promesas que la landing hace y el producto no cumple
+
+### GA4 se guarda pero no se inyecta
+
+El Pixel de Meta ya funciona (0018) y los clics de contacto ya se miden (0017). GA4
+sigue sin cargarse y la landing lo anuncia: ver § 0.
+
+---
+
+## 3. Seguridad y aislamiento
+
+### El panel resuelve el dealer por sesión, no por dominio
+
+[getCurrentDealer](../services/dealers.ts) va `usuario → profiles.dealer_id →
+dealer` y nunca mira el host. El middleware sí resuelve el tenant del dominio e
+inyecta los headers, pero nadie compara los dos.
+
+No es fuga de datos: solo ves el dealer de tu propio perfil. Lo que sí es: **el
+dominio y la sesión pueden estar en desacuerdo en silencio**. Entrando por
+cualquier dominio administras tu propio inventario, y nada avisa.
+
+Con un operador que maneja varias cuentas, es editar el inventario equivocado sin
+darse cuenta. Ya pasó una vez en QA.
+
+Peor: el docstring de
+[DashboardAuthMiddleware](../middlewares/DashboardAuthMiddleware.ts) **afirma que
+esa comprobación existe**. Documenta una defensa imaginaria, que es la peor clase
+de comentario.
+
+El arreglo: comparar el `dealer_id` de la sesión contra el header del tenant y
+mandar al login si no coinciden.
+
+### Cualquiera puede listar todos los dealers
+
+Con la `anon key` —pública, va en el navegador de cada visitante— se trae la
+tabla `dealers` completa: clientes, dominios, WhatsApp, IDs de Pixel y GA4, y
+desde cuándo son clientes.
+
+El problema no es el secreto, es la **enumeración**: un competidor baja tu lista
+de clientes y ve a qué ritmo creces.
+
+Existe por una razón legítima: el middleware consulta esa tabla con la anon key
+para resolver el tenant en cada request.
+
+- **Lo mínimo:** quitarle a `anon` las columnas que no necesita con `GRANT` por
+  columna. Reduce la fuga, no frena la enumeración.
+- **Lo correcto:** cerrar la tabla y exponer una función `resolve_dealer(domain)`
+  que solo devuelva el id del dominio que se le pregunte.
+
+### Las fotos de un dealer eliminado siguen siendo públicas
+
+La baja lógica marca `car_images` como eliminada, pero **el archivo se queda en
+Storage y cualquiera con la URL lo descarga**. Verificado: HTTP 200 sobre la foto
+de un dealer dado de baja.
+
+El borrado lógico vive en la base, donde la RLS esconde las filas; el bucket es
+público y no consulta la base.
+
+No es obvio que haya que borrarlas de inmediato: si la baja lógica existe para
+poder recuperar un dealer, borrar sus fotos lo impediría. Lo razonable es moverlas
+a un bucket privado al eliminar y purgarlas tras un periodo de gracia.
+
+---
+
+## 4. Le afecta al dealer o a su cliente
 
 ### ~~El storefront suspendido responde 200~~ (resuelto en la 0022)
 
@@ -94,75 +196,48 @@ Ahora el middleware distingue los dos casos con la función `dealer_site_status`
 - **Dominio no registrado** → `404`.
 - **Dealer suspendido** → `503` con `Retry-After`: Google conserva lo indexado.
 
-### Las fotos de un dealer eliminado siguen siendo públicas
+### El middleware no tolera el `www` de un dealer
 
-La baja lógica marca `car_images` como eliminada, pero **el archivo se queda en
-Storage y cualquiera con la URL lo descarga**. Verificado: HTTP 200 sobre la foto
-de un dealer dado de baja.
+Busca el hostname **exacto** en `dealers.domain`. Si un dealer se registra con
+`sudominio.com` y un visitante llega a `www.sudominio.com`, se sirve
+`/not-available`.
 
-Pasa porque el borrado lógico vive en la base, donde la RLS esconde las filas,
-mientras que el bucket es público y no consulta la base: sirve el archivo a quien
-lo pida.
+Con el dominio de plataforma no pasa: `isPlatformHost` acepta el base y su `www`.
+Para dealers no hay equivalente.
 
-Dos consecuencias: un dealer que se va deja sus fotos accesibles para siempre, y
-los archivos se acumulan contra la cuota (1 GB en el plan gratuito).
+Hoy se compensa configurando el redirect en Vercel, pero eso depende de que quien
+dé de alta al dealer se acuerde — y el default de Vercel es justo el contrario.
 
-No es obvio que haya que borrarlas de inmediato: si la baja lógica existe para
-poder recuperar un dealer, borrar sus fotos lo impediría. Lo razonable es
-moverlas a un bucket privado al eliminar y purgarlas tras un periodo de gracia.
+Desde la atribución de campañas (0015) esto pesa más: aunque el middleware
+aceptara las dos versiones, cada una tendría sus propias cookies y un lead que
+cambie de una a otra perdería la campaña. Por eso la redirección quedó como paso
+obligatorio en `onboarding-vendedores.md` § Conectar el dominio del dealer, y el
+arreglo de abajo es una red de seguridad, no un sustituto.
 
-### Cualquiera puede listar todos los dealers
+El arreglo natural: reintentar la búsqueda quitando el `www.` cuando la primera
+falla.
 
-Con la `anon key` —que es pública, va en el navegador de cada visitante— se puede
-traer la tabla `dealers` completa: todos los clientes, sus dominios, sus
-WhatsApp, sus IDs de Pixel y GA4, y desde cuándo son clientes.
+### El dealer no puede administrar su propia cuenta
 
-No es información secreta en sí; el problema es la **enumeración**. Un competidor
-puede bajar la lista de clientes de Vendra y ver cuántos son y a qué ritmo crecen.
+Su panel no tiene sección de cuenta: no puede cambiar su correo de acceso ni su
+contraseña. El campo *Correo* de Ajustes es el de contacto del negocio, otra cosa.
 
-Existe por una razón legítima: el middleware consulta esa tabla con la anon key
-para resolver el tenant en cada request.
+El admin **sí** puede resetearle la contraseña desde `/admin`
+([resetDealerPassword](../services/admin.ts)), así que no hay que entrar a
+Supabase. Pero sigue implicando que el dealer llame — y el "olvidé mi contraseña"
+tampoco sirve, porque su correo de acceso puede no ser un buzón real.
 
-- **Lo mínimo:** quitarle a `anon` las columnas que no necesita
-  (`meta_pixel_id`, `ga4_measurement_id`, `created_at`, `record_status`) con
-  `GRANT` por columna. Reduce la fuga, no frena la enumeración.
-- **Lo correcto:** cerrar la tabla y exponer una función `resolve_dealer(domain)`
-  que solo devuelva el id del dominio que se le pregunte. Implica cambiar cómo el
-  storefront lee su propio dealer.
+Con tres dealers se resuelve por WhatsApp. Con quince es soporte que se come el
+margen.
 
----
-
-## 2. Promesas que la landing ya hace y el producto no cumple
-
-La página de precios lista estas características del plan. Si se le venden a un
-dealer que paga, quedan a deber.
-
-### El branding por dealer no se aplica
-
-`app/layout.tsx` tiene el `TODO`: leer el tenant e inyectar un `<style>` con las
-variables CSS de `dealers.branding`. Hoy todos los storefronts se ven igual.
-
-Es el más delicado porque **"tu marca, tu sitio" es literalmente lo que vende la
-propuesta**. El nombre del dealer ya sale en el encabezado y el pie; faltan
-colores y logo.
-
-### GA4 se guarda pero no se inyecta
-
-El Pixel de Meta ya funciona (0018). GA4 sigue sin cargarse y la landing lo anuncia:
-ver § 0.
-
-### Dos de los tres módulos no existen
-
-`seccion_personalizada` e `ia_whatsapp` son interruptores que no gatean nada,
-porque la función no está construida. Solo `financiamiento` gatea de verdad
-(migración `0006`).
+Cambiar el **correo de acceso** tampoco se puede desde el panel del admin:
+`updateDealerAsAdmin` solo acepta nombre, dominio, WhatsApp, Pixel y GA4.
+Agregarlo implica tocar `auth.admin.updateUserById` además del `update` de la
+tabla.
 
 ---
 
-## 3. Decisiones de producto pendientes
-
-Salieron de preparar la propuesta. No son errores: son cosas que nadie ha
-decidido y que conviene resolver antes de onboardear.
+## 5. Decisiones de producto pendientes
 
 ### Reseñas de clientes
 
@@ -179,24 +254,27 @@ Para volver a encenderla hace falta que las reseñas sean reales. Opciones:
 - **Captura manual con respaldo:** el dealer las escribe, pero solo de clientes
   reales y con su permiso. Es la más fácil de abusar.
 
-### ¿Un auto apartado debe seguir en el catálogo?
+### ¿Los vendidos deben salir en el catálogo?
 
-Hoy **no aparece**: la política pública de RLS solo expone los `disponible`.
+Los apartados ya salen (migración `0008`): se caen seguido y mientras están
+visibles juntan interesados.
 
-Vale la pena reconsiderarlo. Un apartado visible, marcado como tal, genera
-interesados para cuando el apartado se caiga —cosa que pasa seguido— y hace ver
-el lote con más movimiento. El riesgo es frustrar a quien pregunta por algo que
-no puede comprar.
+`vendido` sigue fuera, pero **por decisión, no por candado**. La RLS ya los deja
+pasar; los frena `PUBLIC_STATUSES` en [services/cars.ts](../services/cars.ts).
+Mostrarlos es prueba social; el costo es frustrar a quien pregunta por algo que
+no puede comprar. Cambiarlo es una línea de código y ninguna migración.
 
-Lo mismo aplica a `vendido`: mostrarlo como vendido es prueba social.
+### La calculadora usa valores fijos
 
-### Marcas y tipos de carrocería son texto libre
+`FinancingCalc` calcula con enganche, plazos y tasa compartidos en
+[helpers/format.ts](../helpers/format.ts). Falta decidir si se configuran **por
+dealer** —lo más probable, cada uno negocia distinto con su financiera— o **por
+auto**.
 
-`cars.brand` y `cars.body_type` son columnas de texto sin catálogo. Dos capturas
-pueden escribir "VW" y "Volkswagen", o "Pick up" y "Pickup", y los filtros del
-catálogo los tratan como valores distintos.
+Mientras tanto, la mensualidad que se muestra es una estimación genérica que puede
+no parecerse a lo que el dealer realmente ofrece.
 
-Con seis autos no se nota. Con doscientos, los filtros dejan de servir.
+Si se guarda en `dealers.content` (jsonb) no hace falta migración.
 
 ### ~~Falta distinguir nuevo de seminuevo~~ (resuelto en la 0009)
 
@@ -207,15 +285,6 @@ cuando el lote tiene más de una (`?condicion=` en la URL).
 Queda abierto: **"certificado"** como marca aparte del seminuevo (no como
 condición, para que el filtro de seminuevos no deje fuera a los certificados).
 
-### La calculadora usa valores fijos
-
-`FinancingCalc` calcula con plazos y tasa quemados en el componente. Falta
-decidir si el enganche, los plazos y la tasa se configuran **por dealer** (lo más
-probable, cada uno negocia distinto con su financiera) o **por auto**.
-
-Mientras tanto, la mensualidad que se muestra es una estimación genérica que
-puede no parecerse a lo que el dealer realmente ofrece.
-
 ### Importar inventario
 
 Un lote que ya vende tiene sus autos en algún lado: un sistema, una hoja de
@@ -223,72 +292,48 @@ cálculo, un portal. Capturar cien unidades a mano es la barrera más grande par
 que alguien arranque.
 
 Es pregunta de descubrimiento con cada dealer, pero si la respuesta se repite,
-conviene una importación desde hoja de cálculo.
+conviene una importación desde hoja de cálculo. Cuando llegue, tendrá que llamar
+a `canonical()` de [CarForm](../views/dashboard/inventory/CarForm.tsx) por su
+cuenta: los catálogos de marca y carrocería restringen el formulario, no la base.
 
 ### Equipamiento por unidad y preguntas frecuentes
 
-Ambos se quitaron de la ficha porque venían de `constants/carDetailMock.ts` y
-pintaban lo mismo para todos los autos de todos los dealers: afirmaban cosas
-falsas sobre la mercancía.
+Se quitaron de la ficha porque venían de `constants/carDetailMock.ts` y pintaban
+lo mismo para todos los autos de todos los dealers: afirmaban cosas falsas sobre
+la mercancía.
 
 Para que vuelvan: el equipamiento necesita ser un campo de `cars` con casillas en
-el formulario de autos; la FAQ, un texto editable por dealer. El catálogo de
-opciones quedó en ese mismo archivo como referencia.
+el formulario; la FAQ, un texto editable por dealer (cabe en `content`, sin
+migración). El catálogo de opciones quedó en ese archivo como referencia.
+
+### Módulos de Ajustes
+
+`seccion_personalizada` e `ia_whatsapp` están comentados en
+[settings](../views/dashboard/settings/index.tsx) porque eran interruptores que
+no gateaban nada. Solo `financiamiento` gatea de verdad (migración `0006`).
+Descomentar cuando la función exista.
 
 ---
 
-### El correo de acceso de un dealer no se puede cambiar desde el panel
+## 6. Operación y calidad
 
-`updateDealerAsAdmin` solo acepta nombre, dominio, WhatsApp, Pixel y GA4. El
-campo *Correo* del formulario existe únicamente en el alta, porque es el usuario
-de Supabase Auth.
-
-Cambiarlo después obliga a entrar al dashboard de Supabase → Authentication →
-Users. Es un campo, pero rompe la promesa de que el admin se opera desde el
-panel — y se necesita cada vez que un dealer arranca con un correo provisional
-o cambia el suyo.
-
-Agregarlo al formulario de edición implica tocar `auth.admin.updateUserById`
-además del `update` de la tabla.
-
-### El middleware no tolera el `www` de un dealer
-
-`ResolveDealerMiddleware` busca el hostname **exacto** en `dealers.domain`. Si un
-dealer se registra con `sudominio.com` y un visitante llega a
-`www.sudominio.com`, no hay coincidencia y se sirve `/not-available`.
-
-Con el dominio de plataforma no pasa: `isPlatformHost` acepta el base y su
-`www`. Para dealers no hay equivalente.
-
-Hoy se compensa configurando en Vercel que el `www` redirija a la raíz, pero eso
-depende de que quien dé de alta al dealer se acuerde — y el default de Vercel es
-justo el contrario: redirige la raíz al `www`.
-
-Desde la atribución de campañas (0015) esto pesa más: aunque el middleware
-aceptara las dos versiones, cada una tendría sus propias cookies y un lead que
-cambie de una a otra perdería la campaña. Por eso la redirección quedó como paso
-obligatorio en `onboarding-vendedores.md` § Conectar el dominio del dealer, y el
-arreglo de abajo es una red de seguridad, no un sustituto.
-
-El arreglo natural es intentar la búsqueda quitando el `www.` cuando la primera
-falla. Así el dealer queda protegido aunque el DNS esté configurado al revés.
-
-## 4. Operación
-
-- **El dealer no puede administrar su propia cuenta.** Su panel no tiene sección
-  de cuenta: no puede cambiar su correo de acceso ni su contraseña. El campo
-  *Correo* de Ajustes es el de contacto del negocio, otra cosa.
-
-  Consecuencia: un dealer que olvide su contraseña **tiene que llamar**. Y el
-  "olvidé mi contraseña" tampoco sirve, porque el correo de acceso puede no ser
-  un buzón real — al primer dealer se le dio uno `@vendra.com.mx`.
-
-  Con tres dealers se resuelve por WhatsApp. Con quince es soporte que se come
-  el margen.
-- **`sitemap.xml`** por dealer. `robots.txt` ya existe y depende de
+- **`sitemap.xml` por dealer.** `robots.txt` ya existe y depende de
   `ALLOW_INDEXING`; el sitemap no.
-- **Optimización de imágenes**: `next/image` no se usa en ningún archivo del
-  proyecto, así que las fotos se sirven a tamaño completo por `<img>`.
-- **Supabase y Vercel de paga** antes del primer dealer real: el plan gratuito de
-  Supabase pausa el proyecto tras una semana sin actividad, y cuando eso pasa
-  **todos los storefronts caen a `/not-available`**.
+- **Optimización de imágenes**: `next/image` no se usa en ningún archivo, así que
+  las fotos se sirven a tamaño completo por `<img>`. Con fichas de varias fotos,
+  es lo que más pesa en el móvil de un comprador.
+- **Sin pruebas automatizadas.** No hay Vitest, Jest ni Playwright. Lo único que
+  valida algo es `ts:check` y el build de Vercel. Las funciones puras ya están
+  extraídas y listas para probarse: `matches` y `countActive`
+  ([CatalogProvider](../views/catalog/states/CatalogProvider.tsx)), `canonical`
+  ([CarForm](../views/dashboard/inventory/CarForm.tsx)), `estimateMonthly`
+  ([format](../helpers/format.ts)) y `normalizeDomain`
+  ([admin](../services/admin.ts)).
+
+  Lo que ninguna prueba unitaria cubriría es la regresión más cara: que un
+  borrador salga al sitio público. Esa regla vive a medias en la RLS y pide una
+  verificación contra la base, consultando con la anon key. Convertir en script
+  lo que se hizo a mano daría más valor que veinte pruebas de componentes.
+- **El contador del inventario miente.** "N autos publicados" es `cars.length` a
+  secas ([inventory](../views/dashboard/inventory/index.tsx)), contando
+  borradores, vendidos y apartados.
