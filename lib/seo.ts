@@ -31,3 +31,15 @@ export function canIndexPlatform (host: string): boolean {
 export function canIndexDealer (host: string, allowIndexing: boolean | null | undefined): boolean {
   return isIndexable() && allowIndexing === true && !isVercelHost(host)
 }
+
+/**
+ * Recorta un texto para `description` sin partir palabras. Google muestra unos
+ * 160 caracteres; lo demás lo corta él, a media palabra.
+ */
+export function clip (text: string, max: number): string {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  if (clean.length <= max) return clean
+  const cut = clean.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:·—-]+$/, '')}…`
+}

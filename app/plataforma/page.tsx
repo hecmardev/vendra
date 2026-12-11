@@ -1,5 +1,8 @@
 import type { Metadata } from 'next'
 import { Landing } from 'views/platform'
+import { requestOrigin } from '@/lib/requestOrigin'
+import { platformSchema } from '@/lib/structuredData'
+import { JsonLd } from '@/components/common/json-ld'
 
 export const metadata: Metadata = {
   title: 'Vendra — Tu sitio para vender autos',
@@ -12,6 +15,12 @@ export const metadata: Metadata = {
  * Landing de la plataforma (vendra.com.mx). El middleware reescribe el dominio de
  * plataforma a /plataforma/*; la URL pública sigue siendo la raíz del dominio.
  */
-export default function Page () {
-  return <Landing />
+export default async function Page () {
+  const { origin } = await requestOrigin()
+  return (
+    <>
+      <JsonLd data={platformSchema(origin)} />
+      <Landing />
+    </>
+  )
 }

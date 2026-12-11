@@ -7,6 +7,8 @@ import { DealerLegal } from '@/components/providers/DealerLegal'
 import { requestOrigin } from '@/lib/requestOrigin'
 import { getTenant } from '@/lib/tenant'
 import { getBusiness } from '@/lib/business'
+import { getContent } from '@/lib/content'
+import { clip } from '@/lib/seo'
 import './globals.css'
 
 // Manrope como familia principal (variable font, auto-hospedada por next/font,
@@ -27,10 +29,15 @@ export async function generateMetadata (): Promise<Metadata> {
   const { origin } = await requestOrigin()
   const tenant = await getTenant()
   const siteName = tenant ? (await getBusiness()).name : 'Vendra'
+  // Título y descripción de respaldo, para las páginas que no traen los suyos.
+  // Antes eran los internos ("Plataforma multi-tenant…") también en los dealers.
+  const description = tenant
+    ? clip((await getContent()).brand.description, 160)
+    : 'Plataforma para vendedores de autos: tu propio sitio con tu dominio, tu inventario y tus clientes potenciales en un solo panel.'
   return {
     metadataBase: new URL(origin),
-    title: 'Vendra',
-    description: 'Plataforma multi-tenant de venta de autos',
+    title: siteName,
+    description,
     openGraph: { siteName, locale: 'es_MX', type: 'website' },
     ...(fbVerification ? { other: { 'facebook-domain-verification': fbVerification } } : {})
   }
